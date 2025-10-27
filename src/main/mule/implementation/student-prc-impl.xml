@@ -1,0 +1,300 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+	xmlns="http://www.mulesoft.org/schema/mule/core"
+	xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd">
+	<sub-flow name="student-registartion-sub-flow" doc:id="29e4c540-20e4-421a-a1ee-4e4cba518f86" >
+		<logger level="INFO" doc:name="start" doc:id="2a74799b-8d10-4fff-8742-a9e414dcbb59" message='flow  "student-registartion-sub-flow-p"  started'/>
+		<set-variable value="#[payload]" doc:name="set variable student details" doc:id="aae7d05b-473b-4b7f-9ec6-3d948ffad74e" variableName="studentDetails"/>
+		<logger level="INFO" doc:name="validation started" doc:id="ea4d23dc-b40e-4ccd-bdc8-d76d73ed67b3" message="mobile number validation started"/>
+		<http:request method="POST" doc:name="request-to-sapi-validate-number" doc:id="d1e48ec2-e1c7-4124-8027-34cd64552193" config-ref="HTTP_Request_configuration" path="/courseList" responseTimeout="100000">
+			<http:body ><![CDATA[#[%dw 2.0
+output text/plain
+---
+"select count(*) as count from students where mobile_number = '" ++ (payload.mobile as String) ++ "'"]]]></http:body>
+		</http:request>
+		<logger level="INFO" doc:name="validation ended" doc:id="848e10b8-83f5-4e02-948b-66c37a9c7668" message="mobile number validation ended"/>
+		<choice doc:name="DB insertion?" doc:id="c9ad1c86-59a2-42d6-8028-2a2588611062" >
+			<when expression="#[payload[0].count &gt; 0]">
+				<ee:transform doc:name="DB failure response payload" doc:id="e618a54d-8080-4706-bfd0-83f1fe00d18c" >
+					<ee:message >
+						<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+---
+{
+  status: "failed",
+  message: "student with mobile number " ++ (vars.studentDetails.mobile as String) ++ " already exists"
+}
+]]></ee:set-payload>
+					</ee:message>
+				</ee:transform>
+				<logger level="INFO" doc:name='DB insertion failed' doc:id="f1832d61-c978-4875-b191-610057d95e95" message="DB insertion failed, mobile number exists"/>
+			</when>
+			<otherwise >
+				<logger level="INFO" doc:name="DB insertion start" doc:id="e88b3362-7ae4-4fb9-84b2-37ae83801dfd" message="DB insertion start"/>
+				<http:request method="POST" doc:name="request-to-sapi-studentRegistration" doc:id="c1d08ce3-e2c0-47eb-828d-fedee6ae5ffc" config-ref="HTTP_Request_configuration" path="/studentRegistration" responseTimeout="100000">
+					<http:body ><![CDATA[#[%dw 2.0
+output text/plain
+---
+"insert into students (student_name, address, mobile_number) values('"
+    ++ (vars.studentDetails.name default "") ++ "', '"
+    ++ (vars.studentDetails.address default "") ++ "', '"
+    ++ (vars.studentDetails.mobile default "") ++ "')"]]]></http:body>
+		</http:request>
+				<logger level="INFO" doc:name="DB insertion successful" doc:id="f0db4199-46a9-4a54-96e5-f3def95631d8" message="student registration successful in DB"/>
+				<http:request method="POST" doc:name="request-to-sapi-to-get-studentId" doc:id="56540750-a6d5-48e4-a3ad-3c9dad98a5a0" config-ref="HTTP_Request_configuration" path="/courseList" responseTimeout="100000" >
+					<http:body ><![CDATA[#[%dw 2.0
+output text/plain
+---
+"select student_id from students where mobile_number = '" ++ vars.studentDetails.mobile ++ "'"]]]></http:body>
+				</http:request>
+				<ee:transform doc:name="response payload" doc:id="da5b39fe-a10e-4d33-ae11-bb813510220a" >
+					<ee:message >
+						<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"message" : "Registration Successful",
+	"Student Details" : 
+(flatten([vars.studentDetails] +(payload))) reduce ((item, accumulator) -> item ++ accumulator )
+}]]></ee:set-payload>
+					</ee:message>
+				</ee:transform>
+			</otherwise>
+		</choice>
+		<logger level="INFO" doc:name="end" doc:id="cf08e932-1864-45b6-91c2-191aa6682a70" message='flow  "student-registartion-sub-flow-p"  ended'/>
+	</sub-flow>
+	<sub-flow name="course-enrollment-sub-flow" doc:id="b9731ef7-d10b-4a8f-b054-fd2fd4da3436" >
+		<logger level="INFO" doc:name="start" doc:id="471976b3-91f1-4208-8f5b-846eca68df62" message='flow "course-enrollment-sub-flow-p" started'/>
+		<ee:transform doc:name="set variables course id and student id" doc:id="256bf753-6021-4107-bed3-00a2865ed541" >
+			<ee:message >
+			</ee:message>
+			<ee:variables >
+				<ee:set-variable variableName="studentId" ><![CDATA[%dw 2.0
+output application/json
+---
+payload.studentId]]></ee:set-variable>
+				<ee:set-variable variableName="courseId" ><![CDATA[%dw 2.0
+output application/json
+---
+payload.courseId]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<http:request method="POST" doc:name="request-to-sapi-check-courses" doc:id="1f118527-8c9c-4a0f-9c32-cc506652ed7c" config-ref="HTTP_Request_configuration" path="/courseList" responseTimeout="100000">
+			<http:body ><![CDATA[#[%dw 2.0
+output text/plain
+---
+"SELECT 
+    COUNT(*) AS totalcourses,
+    SUM(CASE WHEN course_id = '" ++ (vars.courseId default "") ++ "' THEN 1 ELSE 0 END) AS courseexists
+FROM courses;"]]]></http:body>
+		</http:request>
+		<set-variable value="#[payload]" doc:name="set variable courseCheck" doc:id="ed813af8-abea-46ab-996d-646219325a4f" variableName="courseCheck"/>
+		<http:request method="POST" doc:name="request-to-sapi-check-enrollment" doc:id="2938908f-2058-48d9-b17f-35e195dc8437" config-ref="HTTP_Request_configuration" path="/courseList" responseTimeout="100000">
+			<http:body ><![CDATA[#[%dw 2.0
+output text/plain
+---
+"SELECT course_id
+FROM student_enrollments
+WHERE student_id = '" ++ (vars.studentId default "") ++ "';"]]]></http:body>
+		</http:request>
+		<set-variable value="#[payload]" doc:name="set variable studentCourses" doc:id="d4452091-aaf9-4a82-9bf4-0b9f102e35de" variableName="studentCourses"/>
+		<ee:transform doc:name="response payload" doc:id="53a3f6da-6e42-4b4a-ab10-251cf21f0c13" >
+			<ee:message >
+				<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+
+var totalCourses = (vars.courseCheck[0].totalcourses default 0)
+var courseExists = ((vars.courseCheck[0].courseexists default 0) == 1)
+var duplicateEnrollment = ((vars.studentCourses default []) filter (c) -> c.course_id == vars.courseId) != []
+var maxEnrolled = sizeOf(vars.studentCourses default []) >= 3
+---
+if (totalCourses < 5)
+    {
+        status: "failed",
+        message: "Not enough courses available (minimum 5 required)"
+    }
+else if (!courseExists)
+    {
+        status: "failed",
+        message: "Course with ID " ++ vars.courseId ++ " does not exist"
+    }
+else if (duplicateEnrollment)
+    {
+        status: "failed",
+        message: "Student " ++ (vars.studentId as String) ++ " already enrolled in course " ++ vars.courseId
+    }
+else if (maxEnrolled)
+    {
+        status: "failed",
+        message: "Student " ++ (vars.studentId as String) ++ " has already enrolled in 3 unique courses"
+    }
+else
+    {
+        status: "success",
+        message: "Student " ++ (vars.studentId as String) ++ " eligible for enrollment"
+    }
+]]></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+		<choice doc:name="enrollment status?" doc:id="c9a7b844-5f94-4619-9449-5b2acf350543" >
+			<when expression='#[payload.status == "success"]'>
+				<logger level="INFO" doc:name="course enrollment started" doc:id="4af035a4-ea1f-4f96-9807-3375b543a85d" message="course enrollment started"/>
+				<http:request method="POST" doc:name="request-to-sapi-courseEnrollment" doc:id="ff6e88fd-e229-4879-8f45-7e3e8aa8bab5" config-ref="HTTP_Request_configuration" path="/courseEnrollment" responseTimeout="100000" >
+					<http:body ><![CDATA[#[%dw 2.0
+output text/plain
+---
+"INSERT INTO student_enrollments (student_id, course_id) VALUES ('" 
+    ++ (vars.studentId as String) ++ "', '" 
+    ++ (vars.courseId as String) ++ "');"]]]></http:body>
+				</http:request>
+				<logger level="INFO" doc:name="course enrollment ended" doc:id="67ab7cc9-0dd8-420c-9bde-83f647d3884d" message="course enrollment ended"/>
+				<ee:transform doc:name="response payload" doc:id="17d58a9d-ccb8-4671-b945-ad33cabb53d9" >
+					<ee:message >
+						<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"message" : "Student Enrollment Successful",
+	"courseId" : vars.courseId,
+	"studentId" : vars.studentId
+}]]></ee:set-payload>
+					</ee:message>
+				</ee:transform>
+			</when>
+			<otherwise>
+				<logger level="INFO" doc:name="course enrollment failed" doc:id="8636ea83-16d7-4ec1-ac29-0c30610aec81" message="course enrollment failed"/>
+				<ee:transform doc:name="validation failed" doc:id="127c354c-955e-4603-893f-5e33b41e627f" >
+					<ee:message >
+						<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+---
+payload]]></ee:set-payload>
+					</ee:message>
+				</ee:transform>
+			</otherwise>
+		</choice>
+		<logger level="INFO" doc:name="end" doc:id="9e7d771c-e71e-488b-8da3-1be7deb2b141" message='flow "course-enrollment-sub-flow-p" ended'/>
+	</sub-flow>
+	<sub-flow name="list-of-students-enrolled-sub-flow" doc:id="37637086-35fd-4171-9068-3a5777dcade6" >
+		<logger level="INFO" doc:name="start" doc:id="ebb1d0ba-8905-43a4-a6df-b7a5eda21bbb" message='flow "list-of-students-enrolled-sub-flow-p" started'/>
+		<ee:transform doc:name="request payload to get students" doc:id="63170642-2e78-4409-b8b6-9fa92bd129cd" >
+			<ee:message >
+				<ee:set-payload ><![CDATA[%dw 2.0
+output text/plain
+---
+"SELECT 
+    s.student_id,
+    s.student_name
+FROM student_enrollments sc
+JOIN students s ON sc.student_id = s.student_id
+WHERE sc.course_id = '" ++ attributes.uriParams.courseId ++ "';"
+]]></ee:set-payload>
+			</ee:message>
+			<ee:variables >
+				<ee:set-variable variableName="content" ><![CDATA[%dw 2.0
+output application/json
+---
+attributes.uriParams.courseId]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<http:request method="POST" doc:name="request-to-sapi-listOfStudentsEnrolled" doc:id="dd156791-833a-4b34-b665-188ec986d6a0" config-ref="HTTP_Request_configuration" path="/listOfStudentsEnrolled" responseTimeout="100000"/>
+		<ee:transform doc:name="response payload" doc:id="a71a73fb-527c-45fa-a85d-27a772ebcb9f" >
+			<ee:message >
+				<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+---
+if (sizeOf(payload) > 0) 
+    {
+        courseId: vars.content,
+        students: payload
+    }
+else
+    {
+        status: "failed",
+        message: "Course with ID " ++ (vars.content default "unknown") ++ " not found"
+    }
+]]></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+		<logger level="INFO" doc:name="end" doc:id="d0f32800-70e3-495d-a5d0-f6b09d08d2c1" message='flow "list-of-students-enrolled-sub-flow-p" ended' />
+	</sub-flow>
+	<sub-flow name="list-of-courses-enrolled-sub-flow" doc:id="f54cac3d-b028-452d-a6eb-8a638e217984" >
+		<logger level="INFO" doc:name="start" doc:id="23132448-be23-4b85-a6be-8ae8a5fd9d62" message='flow "list-of-courses-enrolled-sub-flow-p" started' />
+		<ee:transform doc:name="request payload to get courses" doc:id="256c6546-fd95-4e2a-b348-5a4a8b57c7ab">
+			<ee:message>
+				<ee:set-payload><![CDATA[%dw 2.0
+output text/plain
+---
+"SELECT 
+    c.course_id,
+    c.course_name
+FROM student_enrollments sc
+JOIN courses c ON sc.course_id = c.course_id
+WHERE sc.student_id = '" ++ attributes.uriParams.studentId ++ "';"
+]]></ee:set-payload>
+			</ee:message>
+			<ee:variables>
+				<ee:set-variable variableName="content"><![CDATA[%dw 2.0
+output application/json
+---
+attributes.uriParams.studentId]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<http:request method="POST" doc:name="request-to-sapi-listOfCoursesEnrolled" doc:id="cb7f35d0-d075-4157-97c1-52399bcf5d7d" config-ref="HTTP_Request_configuration" path="/listOfCoursesEnrolled" responseTimeout="100000" />
+		<choice doc:name="courses enrolled?" doc:id="939b12d7-3d8d-4b53-8e55-8d45163427eb" >
+			<when expression="#[sizeOf(payload) &gt; 0]">
+				<ee:transform doc:name="courses enrolled by student" doc:id="ed689ac7-c02c-44e0-96fe-cd715f95e441" >
+					<ee:message >
+						<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+---
+{
+        studentId: vars.content,
+        courses: payload
+}]]></ee:set-payload>
+					</ee:message>
+				</ee:transform>
+			</when>
+			<otherwise>
+				<http:request method="POST" doc:name="request-to-sapi-check-students" doc:id="85344fb9-1784-41e8-bd9c-09814a19b8e3" config-ref="HTTP_Request_configuration" path="/courseList" responseTimeout="100000">
+			<http:body><![CDATA[#[%dw 2.0
+output text/plain
+---
+"select student_id from students where student_id = " ++ vars.content]]]></http:body>
+		</http:request>
+				<choice doc:name="check student id?" doc:id="248ea959-8756-43b8-8754-174878cd2024" >
+					<when expression="#[isEmpty(payload)]">
+						<ee:transform doc:name="student not found" doc:id="011ee0aa-aba6-40be-9834-62fe42454fc9" >
+							<ee:message >
+								<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+---
+ {
+        status: "failed",
+        message: "Student with ID " ++ (vars.content default "unknown") ++ " not found, please register"
+    }]]></ee:set-payload>
+							</ee:message>
+						</ee:transform>
+					</when>
+					<otherwise >
+						<ee:transform doc:name="student found" doc:id="738ffa30-2370-4602-984c-08bfe417fb2c" >
+							<ee:message >
+								<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+---
+ {
+        status: "failed",
+        message: "Student with ID " ++ (vars.content default "unknown") ++ " not enrolled any of the course, kindly enroll"
+    }]]></ee:set-payload>
+							</ee:message>
+						</ee:transform>
+					</otherwise>
+				</choice>
+			</otherwise>
+		</choice>
+		<logger level="INFO" doc:name="end" doc:id="ccd50290-1463-4010-8ec6-34ec1f4560be" message='flow "list-of-courses-enrolled-sub-flow-p" ended' />
+	</sub-flow>
+</mule>

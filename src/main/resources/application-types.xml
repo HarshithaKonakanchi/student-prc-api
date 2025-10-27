@@ -1,0 +1,6 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<types:mule xmlns:types="http://www.mulesoft.org/schema/mule/types">
+  <types:catalog/>
+  <types:enrichment select="#3373c8dd-c0be-40bc-813f-e701b54883dd"/>
+  <types:enrichment select="#256bf753-6021-4107-bed3-00a2865ed541"/>
+</types:mule>
